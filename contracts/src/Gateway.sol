@@ -167,8 +167,14 @@ contract Gateway is IGateway {
         // The L2 credit happens when a batch says it did: nothing here can move
         // L2 state, because only a posted batch does that. The checks and their
         // order are in spec/SPEC.md Section 2, "Bridging".
-        // TODO(task-2): deposit
-        revert("TODO(task-2): deposit");
+        if (recipient == address(0)) revert ZeroRecipient();
+        if (recipient == Protocol.WITHDRAW_PRECOMPILE) revert ReservedRecipient();
+        if (amount == 0) revert ZeroDeposit();
+
+        uint64 index = uint64(deposits.length);
+        deposits.push(Deposit({recipient: recipient, amount: amount, l1Block: uint64(block.number)}));
+        escrow.pullFrom(msg.sender, amount);
+        emit Deposited(index, recipient, amount);
     }
 
     // ------------------------------------------------------------ posting

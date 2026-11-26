@@ -126,28 +126,29 @@ contract Gateway is IGateway {
         // The root of the last LIVE batch, or the genesis root if there is none.
         // An invalidation walks the tip back, so this must not return a root from
         // the discarded region: no honest replayer will ever reproduce it.
-        // TODO(task-2): currentStateRoot
-        revert("TODO(task-2): currentStateRoot");
+        if (tipPlusOne == 0) return genesisRoot;
+        return batches[tipPlusOne - 1].postStateRoot;
     }
 
     function batchCount() external view returns (uint256) {
         // Every batch ever posted, invalidated ones included.
-        // TODO(task-2): batchCount
-        revert("TODO(task-2): batchCount");
+        return batches.length;
     }
 
     function depositCount() external view returns (uint256) {
         // Deposits ever made, not deposits credited.
-        // TODO(task-2): depositCount
-        revert("TODO(task-2): depositCount");
+        return deposits.length;
     }
 
     function isFinal(uint64 batchId) public view returns (bool) {
         // Past its challenge window, so no longer challengeable. A window of zero
         // is Task 2 semantics, where a batch is final the moment it is posted and
         // there are no fraud proofs at all.
-        // TODO(task-2): isFinal
-        revert("TODO(task-2): isFinal");
+        // A batch that was never posted or was invalidated is never final.
+        if (batchId >= batches.length) return false;
+        Batch storage b = batches[batchId];
+        if (b.invalidated) return false;
+        return block.number >= uint256(b.postedAt) + challengeWindow;
     }
 
     // ---------------------------------------------------------- deposits

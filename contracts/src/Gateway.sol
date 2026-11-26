@@ -144,7 +144,6 @@ contract Gateway is IGateway {
         // Past its challenge window, so no longer challengeable. A window of zero
         // is Task 2 semantics, where a batch is final the moment it is posted and
         // there are no fraud proofs at all.
-        // A batch that was never posted or was invalidated is never final.
         if (batchId >= batches.length) return false;
         Batch storage b = batches[batchId];
         if (b.invalidated) return false;
@@ -224,8 +223,58 @@ contract Gateway is IGateway {
         // The base first. Two honest posters building on the same root race,
         // and the second must fail cleanly rather than land a batch whose steps
         // start from a root that is no longer the tip.
-        // TODO(task-2): postBatch
-        revert("TODO(task-2): postBatch");
+        bytes32 preStateRoot = currentStateRoot();
+        if (expectedPreStateRoot != preStateRoot) revert StaleBase();
+
+        registry.commitEpoch();
+        uint64 epoch = registry.currentEpoch();
+        if (!registry.isMember(epoch, msg.sender)) revert NotCommitteeMember();
+
+        uint64 depositsFrom = depositsCredited;
+        if (depositsThrough < depositsFrom || depositsThrough > deposits.length) revert BadDepositsThrough();
+
+        // abi.decode reverts on a bad blob, external call so we can catch it
+        CertData.Cert[] memory certs;
+        try this.certsOf(certData) returns (CertData.Cert[] memory decoded) {
+            certs = decoded;
+        } catch {
+            revert BadCertData();
+        }
+
+        for (uint256 i = 0; i < certs.length; ++i) {
+            if (certs[i].epoch != epoch) revert CertificateEpochMismatch();
+        }
+
+        // deposits first, then certs
+        uint64 newDeposits = depositsThrough - depositsFrom;
+        uint256 steps = uint256(newDeposits) + certs.length;
+        if (steps == 0) revert EmptyBatch();
+
+        if (stepRoots.length != steps) revert BadStepRoots();
+        if (stepRoots[steps - 1] != postStateRoot) revert BadStepRoots();
+
+        uint64 batchId = uint64(batches.length);
+        batches.push(
+            Batch({
+                preStateRoot: preStateRoot,
+                postStateRoot: postStateRoot,
+                certDataHash: keccak256(certData),
+                stepRootsHash: keccak256(abi.encodePacked(stepRoots)),
+                epoch: epoch,
+                certCount: uint64(certs.length),
+                depositCount: newDeposits,
+                depositsFrom: depositsFrom,
+                poster: msg.sender,
+                postedAt: uint64(block.number),
+                invalidated: false
+            })
+        );
+        tipPlusOne = batchId + 1;
+        depositsCredited = depositsThrough;
+
+        emit BatchPosted(batchId, postStateRoot, uint64(certs.length), msg.sender);
+        emit DepositsCredited(depositsThrough);
+        return batchId;
     }
 
     // --------------------------------------------------------- withdrawal

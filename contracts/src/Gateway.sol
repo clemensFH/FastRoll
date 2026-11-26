@@ -318,8 +318,35 @@ contract Gateway is IGateway {
         // Presence in the blob is not enough either. An order the transition
         // rejected is a no-op, and a no-op step leaves the root unchanged, so the
         // step root has to have MOVED.
-        // TODO(task-2): withdraw
-        revert("TODO(task-2): withdraw");
+        if (batchId >= batches.length) revert UnknownBatch();
+        Batch storage b = batches[batchId];
+        if (b.invalidated) revert BatchInvalid();
+        if (!isFinal(batchId)) revert WindowOpen();
+
+        if (keccak256(certData) != b.certDataHash) revert BadCertData();
+        _checkStepRoots(b, stepRoots);
+        if (certIndex >= b.certCount) revert NotAStepOfThisKind();
+
+        // root has to move at this step, otherwise the order was skipped
+        uint256 step = uint256(b.depositCount) + certIndex;
+        bytes32 rootBefore = step == 0 ? b.preStateRoot : stepRoots[step - 1];
+        if (stepRoots[step] == rootBefore) revert BadWithdrawalProof();
+
+        CertData.Cert memory cert = _certAt(certData, certIndex);
+        RLPTx.Tx memory order;
+        try this.decodeOrder(cert.order) returns (RLPTx.Tx memory decoded) {
+            order = decoded;
+        } catch {
+            revert OrderDoesNotDecode();
+        }
+        if (order.kind != RLPTx.Kind.Withdraw) revert NotAWithdrawal();
+
+        bytes32 key = Protocol.withdrawalKey(order.sender, order.nonce);
+        if (withdrawn[key]) revert AlreadyWithdrawn();
+        withdrawn[key] = true;
+
+        escrow.pay(order.recipient, order.value);
+        emit Withdrawn(order.sender, order.nonce, order.recipient, order.value);
     }
 
     // ---------------------------------------------------------- the proofs

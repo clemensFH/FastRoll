@@ -345,7 +345,7 @@ export class ValidatorState {
    * finalized state has not reached yet is still doing its job and stays.
    */
   prunePending(): void {
-    // Drop pending orders the finalized state has moved past.
+    // Drop pending orders whose sequence number the finalized state has moved past.
     //
     // Without this an account is stuck for a whole epoch after its transfer
     // settles: the sequence advanced on L1 but the slot still holds the old

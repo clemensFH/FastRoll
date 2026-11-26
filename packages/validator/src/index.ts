@@ -142,6 +142,24 @@ export function createValidator(opts: ValidatorOptions): Validator {
     // Record where the replay stopped in `state.stoppedAt`: the given RPC
     // handler reads it to refuse signing and to report vapi_health.
     // TODO(task-2): syncNow
+
+    if (l1 === null) { return }
+
+    let blockNr = await l1.blockNumber()
+    let currentEpoch = epochOf(blockNr);
+
+    if (currentEpoch <= state.epoch) { return }
+
+    state.committee = await l1.committeeOf(currentEpoch) ?? [];
+    state.enterEpoch(currentEpoch, state.committee);
+
+    let finalizedState = await replayFromL1(l1, state.chainId, lastReplay);
+    lastReplay = finalizedState;
+
+    finalizedState.applied
+    
+    
+
     throw new Error("TODO(task-2): syncNow");
   }
 

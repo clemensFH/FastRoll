@@ -35,22 +35,23 @@ export interface L1Config {
 
 export interface PostedBatch {
   id: bigint;
-  preStateRoot: Hex;
-  postStateRoot: Hex;
-  certDataHash: Hex;
-  stepRootsHash: Hex;
+  preStateRoot: Hex;        // State BEFORE batch applied
+  postStateRoot: Hex;       // State AFTER batch applied
+  certDataHash: Hex;        // blob hash
+  stepRootsHash: Hex;       // hash of steps
   epoch: bigint;
   certCount: bigint;
   depositCount: bigint;
   depositsFrom: bigint;
-  poster: Address;
-  postedAt: bigint;
-  invalidated: boolean;
+  poster: Address;          // creator committee memeber
+  postedAt: bigint;         // tick ???
+  invalidated: boolean;     // if contained in ReplayResult = false
+
   /** Published blob and per-step roots, recovered from the posting
    *  transaction's calldata rather than from storage. */
-  certData: Hex;
-  stepRoots: Hex[];
-  depositsThrough: bigint;
+  certData: Hex;            // accumulated ("serialized") certificates
+  stepRoots: Hex[];         // states before/after applying each step (step = applying one deposit or certificate)
+  depositsThrough: bigint;  // # of queued deposits (yet to be applied on L2)
 }
 
 export interface DepositRecord {
@@ -340,23 +341,31 @@ export class L1 {
 const consumed = new WeakSet<ReplayResult>();
 
 export interface ReplayResult {
+  /** Tree holding SeqNr and balance for every L2 account. */
   tree: StateTree;
+
   /** Batches actually applied, invalidated ones excluded. */
-  applied: PostedBatch[];
+  applied: PostedBatch[];       
+                                      // 
   /** Orders the replay actually applied, in order. This is the L2's history,
    *  and it is the only place a withdrawal's recipient and amount can be
    *  recovered from, since L1 stores the certificate blob and nothing else. */
   orders: { batchId: bigint; order: TransferOrder }[];
+
   /** Certificates whose order the replay rejected. An honest committee never
-   *  produces one, so a non-empty list means a quorum was corrupted. */
+   *  produces one, so a non-empty list means a quorum was corrupted.
+   *  => size > 0 committee was byzantine */
   rejected: { batchId: bigint; index: number; orderHash: Hex; reason: string }[];
+
   /** Root the replay reached, which must equal the last applied batch's claim. */
   root: Hex;
+
   /** Set when a batch's claimed root disagrees with the replay. That batch and
    *  everything after it is NOT in `applied` and its effects are NOT in `tree`:
    *  a state the Gateway disagrees with is not one to hold. `computed` is what
    *  the batch should have claimed, which is what a challenger proves. */
   mismatch?: { batchId: bigint; claimed: Hex; computed: Hex };
+
   /** Set when the replay stopped before the end of the published history,
    *  which happens when a blob does not decode at all. Such a result is not
    *  advanceable: resuming would re-reject the same batch on every tick and

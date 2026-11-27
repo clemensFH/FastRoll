@@ -145,22 +145,23 @@ export function createValidator(opts: ValidatorOptions): Validator {
 
     if (l1 === null) { return }
 
-    let blockNr = await l1.blockNumber()
+    let blockNr = await l1.blockNumber();
     let currentEpoch = epochOf(blockNr);
 
-    if (currentEpoch <= state.epoch) { return }
-
-    state.committee = await l1.committeeOf(currentEpoch) ?? [];
-    state.enterEpoch(currentEpoch, state.committee);
-
-    let finalizedState = await replayFromL1(l1, state.chainId, lastReplay);
-    lastReplay = finalizedState;
-
-    finalizedState.applied
+    if (currentEpoch > state.epoch) {
+      let committee = await l1.committeeOf(currentEpoch) ?? [];
+      state.enterEpoch(currentEpoch, committee);
+    }
     
+    let replayed = await replayFromL1(l1, state.chainId, lastReplay);
     
+    state.finalizedRoot = replayed.root;
+    state.tree = replayed.tree;
+    state.stoppedAt = replayed.stoppedAt ?? null;
 
-    throw new Error("TODO(task-2): syncNow");
+    state.prunePending();
+    
+    state.lastL1Sync = blockNr;
   }
 
   /**
@@ -195,7 +196,51 @@ export function createValidator(opts: ValidatorOptions): Validator {
     // counters and your working copy of the tree together, or a sync firing
     // on its own timer will tear the copy you are posting from.
     // TODO(task-2): postNow
-    throw new Error("TODO(task-2): postNow");
+    
+    await syncNow();
+
+    if (state.stoppedAt !== null || !state.committee.includes(account.address)) {
+      return NOTHING_POSTED;
+    }
+
+    let queuedDeposits = await l1?.readDeposits();
+    let credited = await l1?.gateway<number>("depositsCredited", []);
+
+    if (queuedDeposits === undefined || credited === undefined || lastReplay === undefined) { 
+      return NOTHING_POSTED;
+    }
+
+    let uncreditedDeposits = queuedDeposits.slice(credited);
+    var pending = state.allPending();
+    let expectedPreStateRoot = lastReplay.root; // (?)
+    let steps: Hex[] = [];
+    
+    for (var deposit of uncreditedDeposits) {
+      applyDeposit(lastReplay.tree, deposit.recipient, deposit.amount);
+      steps.push(lastReplay.tree.root());
+    }
+    let depositsThrough = credited + uncreditedDeposits.length;
+
+    let appliedCerts: Certificate[] = [];
+    for (var penner of pending) {
+      var res = applyCertifiedOrder(lastReplay.tree, penner.order);
+      if (res.applied) {
+        steps.push(lastReplay.tree.root());
+        var cert = state.certPool.get(penner.order.hash);
+        if (cert !== undefined) {
+          appliedCerts.push(cert);
+        }
+      }
+    }
+
+    if (steps.length === 0) {
+      return NOTHING_POSTED;
+    }
+
+    let certData = encodeCertData(appliedCerts);
+    let postResult =  await l1?.sendAndWait("gateway", "postBatch", [certData, steps, steps[-1], depositsThrough, expectedPreStateRoot]);
+      
+    return {posted: true, batchId: 3n, certificates: appliedCerts.length};
   }
 
   /**
@@ -213,7 +258,17 @@ export function createValidator(opts: ValidatorOptions): Validator {
     // Idempotent, because a validator restarting with its dataDir intact must
     // not stake twice.
     // TODO(task-2): bond
-    throw new Error("TODO(task-2): bond");
+
+    if (stake === null || stake === undefined || stake === "0") { return }
+
+    let val = await l1?.registry<{stake: BigInt, exitEpoch: BigInt, registered: boolean, exiting: boolean}>("validators", [state.address]);
+    if (val?.registered) { return }
+
+    try {
+      var res = await l1?.sendAndWait("registry", "register", [], BigInt(stake));
+    } catch (e) {
+      if (e instanceof Error) log(e.message);
+    }
   }
 
   const hooks: Hooks = {

@@ -312,17 +312,24 @@ export class ValidatorState {
     // Earlier certificates are missing; orders apply strictly in nonce order.
     if (order.sequence > sender.nextSequence) throw new AheadOfLedger(sender.nextSequence);
 
-    // No balance check: a certified order is applied whatever the balance.
-    sender.balance -= order.amount + order.fee;
-    sender.nextSequence += 1n;
-    this.pending.delete(addressKey(order.sender));
-    this.votes.delete(addressKey(order.sender));
-
-    // A transfer credits the recipient without touching its nonce. A
-    // withdrawal credits nobody here: amount and fee are burned (Task 1).
-    if (order.kind === "transfer") {
-      this.mutableAccount(order.recipient).balance += order.amount;
+    if (this.mode === "anchored") {
+      this.certPool.set(order.hash, cert);
+      this.remember(order);
     }
+    else {
+      // No balance check: a certified order is applied whatever the balance.
+      sender.balance -= order.amount + order.fee;
+      sender.nextSequence += 1n;
+      this.pending.delete(addressKey(order.sender));
+      this.votes.delete(addressKey(order.sender));
+
+      // A transfer credits the recipient without touching its nonce. A
+      // withdrawal credits nobody here: amount and fee are burned (Task 1).
+      if (order.kind === "transfer") {
+        this.mutableAccount(order.recipient).balance += order.amount;
+      }
+    }
+
     return "applied";
   }
 
@@ -351,7 +358,16 @@ export class ValidatorState {
     // settles: the sequence advanced on L1 but the slot still holds the old
     // order, so the next one looks like a conflict.
     // TODO(task-2): prunePending
-    throw new Error("TODO(task-2): prunePending");
+    
+    if (this.tree === null) { return }
+
+    for (let [addr, order] of this.pending) {
+      let acc = this.tree.get(addr as Address);
+      if (acc.nextSequence > order.sequence) {
+        this.pending.delete(addr);
+      }
+    }
+
   }
 
 
@@ -375,7 +391,16 @@ export class ValidatorState {
     // Return whether the epoch actually changed: callers log on a real
     // handover and must not log once per tick.
     // TODO(task-2): enterEpoch
-    throw new Error("TODO(task-2): enterEpoch");
+
+    if (epoch <= this.epoch) {return false; }
+    
+    this.epoch = epoch;
+    this.committee = committee;
+
+    this.certPool.clear();
+    this.votes.clear();
+    this.pending.clear();
+    return true;
   }
 
   quorumReached(signatureCount: number): boolean {

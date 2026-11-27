@@ -41,15 +41,15 @@ export interface PostedBatch {
   stepRootsHash: Hex;       // hash of steps
   epoch: bigint;
   certCount: bigint;
-  depositCount: bigint;
-  depositsFrom: bigint;
+  depositCount: bigint;     // number of deposits this batch credits
+  depositsFrom: bigint;     // index of the first deposit it credits
   poster: Address;          // creator committee memeber
-  postedAt: bigint;         // tick ???
-  invalidated: boolean;     // if contained in ReplayResult = false
+  postedAt: bigint;         // L1 block number the batch was posted in
+  invalidated: boolean;
 
   /** Published blob and per-step roots, recovered from the posting
    *  transaction's calldata rather than from storage. */
-  certData: Hex;            // accumulated ("serialized") certificates
+  certData: Hex;            // accumulated ("serialized") certificates blob
   stepRoots: Hex[];         // states before/after applying each step (step = applying one deposit or certificate)
   depositsThrough: bigint;  // # of queued deposits (yet to be applied on L2)
 }
@@ -123,6 +123,8 @@ export class L1 {
     }
   }
 
+  // reading methods ----------------------------------------------------------------------------
+
   blockNumber(): Promise<bigint> {
     return this.pub.getBlockNumber();
   }
@@ -155,6 +157,8 @@ export class L1 {
       args: args as never,
     }) as Promise<T>;
   }
+
+  // writing methods ----------------------------------------------------------------------------
 
   async send(target: "gateway" | "registry", functionName: string, args: unknown[], value = 0n): Promise<Hex> {
     if (!this.wallet || !this.account) throw new Error("no signer configured");

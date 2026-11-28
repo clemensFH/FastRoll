@@ -238,9 +238,24 @@ export function createValidator(opts: ValidatorOptions): Validator {
     }
 
     let certData = encodeCertData(appliedCerts);
-    let postResult =  await l1?.sendAndWait("gateway", "postBatch", [certData, steps, steps[-1], depositsThrough, expectedPreStateRoot]);
-      
-    return {posted: true, batchId: 3n, certificates: appliedCerts.length};
+    try {
+      let postResult =  await l1?.sendAndWait("gateway", "postBatch", [certData, steps, steps[-1], depositsThrough, expectedPreStateRoot]);
+    
+      for (let [addr, cert] of state.certPool) {
+        if (appliedCerts.includes(cert)) {
+          state.certPool.delete(addr);
+        }
+      }
+
+      await syncNow();
+
+      return { posted: true, batchId: postResult?.blockNumber ?? 0n, certificates: appliedCerts.length };
+    } catch(e) {
+      if (e instanceof Error) {
+        log(e.message);
+      }
+      return NOTHING_POSTED;
+    }
   }
 
   /**

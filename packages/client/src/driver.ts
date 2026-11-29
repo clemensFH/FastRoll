@@ -252,7 +252,7 @@ export async function broadcast(peers: Peer[], certificate: Certificate, pollMs 
   let accepted = 0;
   const send = async (peer: Peer): Promise<void> => {
     const r = await within(
-      rpcCall<{ ok?: boolean }>(peer.url, "fastpay_handleCertificate", [certificate]).catch(() => null),
+      rpcCall<{ ok?: boolean }>(peer.url, "fastpay_handleCertificate", [certificate]).catch(() => {}),
       pollMs,
       null,
     );

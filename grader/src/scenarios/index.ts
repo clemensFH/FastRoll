@@ -24,6 +24,8 @@ import type { Scenario } from "./types.js";
 
 const START = 100n * CRS;
 const TEN = 10n * CRS;
+const FIVE = 5n * CRS;
+const TWO = 2n * CRS;
 const HONEST = ["honest", "honest", "honest", "honest", "honest", "honest", "honest"] as const;
 
 /** Every honest validator must hold the same view of an account. */
@@ -36,6 +38,11 @@ async function agreeOn(w: World, who: `0x${string}`, balance: bigint, sequence: 
     (v) => `${v.n.name} saw balance ${v.a.balance} sequence ${v.a.nextSequence}`,
   );
 }
+
+
+
+// -------------------- TASK 1 Scenarios -----------------------------------------------------------------
+
 
 /** Seven honest validators move money through the client. */
 const TRANSFER: Scenario = {
@@ -325,6 +332,73 @@ const CLIENT_SURFACE: Scenario = {
   },
 };
 
+
+// -------------------- TASK 2 Scenarios -----------------------------------------------------------------
+
+
+/** Seven honest validators move money through the client. */
+const DEPOSIT_TRANSFER_WITHDRAW: Scenario = {
+  id: 12,
+  task: 2,
+  title: "seven honest validators: L1 deposits, L2 transfers, and L1 withdrawals",
+  checks: "the signing rule, certificate assembly, and applying a confirmed certificate",
+  async run(ctx) {
+    const w = await ctx.world({
+      mode: "anchored",
+      variants: [...HONEST],
+      withProver: false,
+    });
+
+    // Deposit into ALICE
+    await w.fund(ALICE.address, TEN);
+    // not posted on L1 yet
+    eq(await w.balanceOf(ALICE.address), 0n, "Unfinanlized Deposit not yet credited to ALICE");
+    // Force Post to move to L2
+    await w.postAll();
+
+    var b = await w.batches();
+    eq(b.length, 1, "batch size");
+
+    // check if Deposit successfully credited on L2
+    eq(await w.balanceOf(ALICE.address), TEN, "Deposit of TEN was credited to ALICE");
+
+    // send half to BOB
+    await w.send(await w.order(ALICE, 0n, BOB.address, FIVE));
+    await w.postAll();
+
+    b = await w.batches();
+    eq(b.length, 2, "batch size");
+
+    // check if ALICE and BOB have correct balances after transaction
+    eq(await w.balanceOf(ALICE.address), TEN - FIVE - FEE, "Balance of ALICE after transaction equals TEN-FIVE-FEE");
+    eq(await w.balanceOf(BOB.address), FIVE, "Balance of BOB after transaktion equals FIVE");
+
+    // create withdrawl for BOB
+    await w.send(await w.withdrawalOrder(BOB, 0n, BOB.address, TWO));
+    eq(await w.balanceOf(BOB.address), FIVE, "Balance of BOB remains FIVE after unfinalized withdrawal");
+    await w.postAll();
+
+    // check if withdrawl was posted
+    eq(await w.balanceOf(BOB.address), FIVE - TWO - FEE, "Correct balance of BOB after posted withdrawal of TWO");
+
+    b = await w.batches();
+    eq(b.length, 3, "batch size");
+
+    // claim withdrawl (via gateway)
+    await w.claimWithdrawal(BOB.address, 0n);
+    // check balance of BOB after claim
+    eq(await w.balanceOf(BOB.address), FIVE - TWO - FEE, "Correct balance of BOB after calim of withdrawal of TWO");
+    
+    // check final states => same for every val
+    await agreeOn(w, ALICE.address, TEN - FIVE - FEE, 1n);
+    await agreeOn(w, BOB.address, FIVE - TWO - FEE, 1n);
+  },
+};
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+
 export const ALL_SCENARIOS: Scenario[] = [
   TRANSFER,
   REFUSAL,
@@ -337,5 +411,6 @@ export const ALL_SCENARIOS: Scenario[] = [
   CERTIFICATES,
   WITHDRAWAL,
   CLIENT_SURFACE,
+  DEPOSIT_TRANSFER_WITHDRAW,
 ];
 export type { Scenario, Ctx } from "./types.js";

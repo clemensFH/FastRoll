@@ -230,7 +230,7 @@ export function vapiHandler(state: ValidatorState, hooks: Hooks): Handler {
         return { epoch: state.epoch, finalizedRoot: state.finalizedRoot, lastL1Sync: state.lastL1Sync };
 
       case "vapi_postNow":
-        if (state.mode === "anchored") return hooks.postNow();
+        if (state.mode === "anchored") return await hooks.postNow();
         return { posted: false, batchId: null, certificates: 0 };
 
       default:

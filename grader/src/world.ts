@@ -701,7 +701,7 @@ export async function makeWorld(opts: WorldOptions): Promise<World> {
       // Sequentially, because two validators posting the same certificates in
       // the same block is a race the grader should not be creating.
       for (const n of nodes) {
-        await rpc(n.vapiUrl, "vapi_postNow", []).catch(() => null);
+        await rpc(n.vapiUrl, "vapi_postNow", []).catch((e) => console.log(e));
       }
       await w.syncAll();
     },

@@ -184,12 +184,21 @@ export class ValidatorState {
 
     // A read never creates an account: otherwise every balance query for a
     // random address would grow the ledger (and vapi_info's knownAccounts).
+    if (this.mode === "anchored") {
+      var leaf = this.tree?.get(addr);
+      return { balance: leaf!.balance, nextSequence: leaf!.nextSequence }
+    }
     const acc = this.ledger.get(addressKey(addr));
     return acc ? acc : { balance: 0n, nextSequence: 0n };
   }
 
   /** The stored account, created on first write. */
   private mutableAccount(addr: Address): LedgerAccount {
+    if (this.mode === "anchored") {
+      var leaf = this.tree?.get(addr);
+      return { balance: leaf!.balance, nextSequence: leaf!.nextSequence }
+    }
+
     const key = addressKey(addr);
     let acc = this.ledger.get(key);
     if (!acc) {
@@ -395,7 +404,7 @@ export class ValidatorState {
     if (epoch <= this.epoch) {return false; }
     
     this.epoch = epoch;
-    this.committee = committee;
+    this.committee = committee.map(a => addressKey(a) as Address);
 
     this.certPool.clear();
     this.votes.clear();

@@ -162,6 +162,7 @@ export function createValidator(opts: ValidatorOptions): Validator {
     state.prunePending();
     
     state.lastL1Sync = blockNr;
+    lastReplay = replayed;
   }
 
   /**
@@ -198,19 +199,18 @@ export function createValidator(opts: ValidatorOptions): Validator {
     // TODO(task-2): postNow
     
     await syncNow();
-
-    if (state.stoppedAt !== null || !state.committee.includes(account.address)) {
+    if (state.stoppedAt !== null || !state.committee.includes(state.address.toLowerCase() as Address)) {
       return NOTHING_POSTED;
     }
 
     let queuedDeposits = await l1?.readDeposits();
-    let credited = await l1?.gateway<number>("depositsCredited", []);
+    let credited = await l1?.gateway<BigInt>("depositsCredited", []);
 
     if (queuedDeposits === undefined || credited === undefined || lastReplay === undefined) { 
       return NOTHING_POSTED;
     }
 
-    let uncreditedDeposits = queuedDeposits.slice(credited);
+    let uncreditedDeposits = queuedDeposits.slice(Number(credited));
     var pending = state.allPending();
     let expectedPreStateRoot = lastReplay.root; // (?)
     let steps: Hex[] = [];
@@ -219,7 +219,7 @@ export function createValidator(opts: ValidatorOptions): Validator {
       applyDeposit(lastReplay.tree, deposit.recipient, deposit.amount);
       steps.push(lastReplay.tree.root());
     }
-    let depositsThrough = credited + uncreditedDeposits.length;
+    let depositsThrough = Number(credited) + uncreditedDeposits.length;
 
     let appliedCerts: Certificate[] = [];
     for (var penner of pending) {
@@ -232,27 +232,28 @@ export function createValidator(opts: ValidatorOptions): Validator {
         }
       }
     }
-
+    
     if (steps.length === 0) {
       return NOTHING_POSTED;
     }
 
     let certData = encodeCertData(appliedCerts);
     try {
-      let postResult =  await l1?.sendAndWait("gateway", "postBatch", [certData, steps, steps[-1], depositsThrough, expectedPreStateRoot]);
-    
+      let postResult =  await l1?.sendAndWait("gateway", "postBatch", [certData, steps, steps.at(-1), depositsThrough, expectedPreStateRoot]);
+      
       for (let [addr, cert] of state.certPool) {
         if (appliedCerts.includes(cert)) {
           state.certPool.delete(addr);
         }
       }
-
+      
       await syncNow();
 
-      return { posted: true, batchId: postResult?.blockNumber ?? 0n, certificates: appliedCerts.length };
+      return { posted: true, batchId: postResult!.blockNumber, certificates: appliedCerts.length };
     } catch(e) {
       if (e instanceof Error) {
         log(e.message);
+        //throw new Error("test: " + e.message);
       }
       return NOTHING_POSTED;
     }
@@ -280,7 +281,7 @@ export function createValidator(opts: ValidatorOptions): Validator {
     if (val?.registered) { return }
 
     try {
-      var res = await l1?.sendAndWait("registry", "register", [], BigInt(stake));
+      await l1?.sendAndWait("registry", "register", [], BigInt(stake));
     } catch (e) {
       if (e instanceof Error) log(e.message);
     }
@@ -351,7 +352,10 @@ async function main(): Promise<void> {
     // rebuild from L1. Persisting is your choice; being able to start
     // without it is not.
     // TODO(task-2): bond, sync, and post on the configured intervals
-    throw new Error("TODO(task-2): bond, sync, and post on the configured intervals");
+
+    await v.hooks.bond(cfg.stake).catch((e: unknown) => console.error(`[${cfg.name}] bond: ${e}`));
+    setInterval(() => void v.hooks.syncNow().catch(() => {}), cfg.intervals!.syncMs);
+    setInterval(() => void v.hooks.postNow().catch(() => {}), cfg.intervals!.postMs);
   }
 }
 

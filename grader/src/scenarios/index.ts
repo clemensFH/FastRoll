@@ -336,12 +336,11 @@ const CLIENT_SURFACE: Scenario = {
 // -------------------- TASK 2 Scenarios -----------------------------------------------------------------
 
 
-/** Seven honest validators move money through the client. */
 const DEPOSIT_TRANSFER_WITHDRAW: Scenario = {
   id: 12,
   task: 2,
   title: "seven honest validators: L1 deposits, L2 transfers, and L1 withdrawals",
-  checks: "the signing rule, certificate assembly, and applying a confirmed certificate",
+  checks: "workflow L1 desposit -> L2 transaction -> L1 withdrawal",
   async run(ctx) {
     const w = await ctx.world({
       mode: "anchored",
@@ -364,6 +363,10 @@ const DEPOSIT_TRANSFER_WITHDRAW: Scenario = {
 
     // send half to BOB
     await w.send(await w.order(ALICE, 0n, BOB.address, FIVE));
+
+    // L2 balance unchanged until batch posted
+    eq(await w.balanceOf(ALICE.address), TEN, "Balance of ALICE still TEN after unposted order of FIVE to BOB");
+
     await w.postAll();
 
     b = await w.batches();
@@ -371,14 +374,14 @@ const DEPOSIT_TRANSFER_WITHDRAW: Scenario = {
 
     // check if ALICE and BOB have correct balances after transaction
     eq(await w.balanceOf(ALICE.address), TEN - FIVE - FEE, "Balance of ALICE after transaction equals TEN-FIVE-FEE");
-    eq(await w.balanceOf(BOB.address), FIVE, "Balance of BOB after transaktion equals FIVE");
+    eq(await w.balanceOf(BOB.address), FIVE, "Balance of BOB after transaction equals FIVE");
 
-    // create withdrawl for BOB
+    // create withdrawal for BOB
     await w.send(await w.withdrawalOrder(BOB, 0n, BOB.address, TWO));
     eq(await w.balanceOf(BOB.address), FIVE, "Balance of BOB remains FIVE after unfinalized withdrawal");
     await w.postAll();
 
-    // check if withdrawl was posted
+    // check if withdrawal was posted
     eq(await w.balanceOf(BOB.address), FIVE - TWO - FEE, "Correct balance of BOB after posted withdrawal of TWO");
 
     b = await w.batches();
@@ -394,6 +397,74 @@ const DEPOSIT_TRANSFER_WITHDRAW: Scenario = {
     await agreeOn(w, BOB.address, FIVE - TWO - FEE, 1n);
   },
 };
+
+const ONE_TRANSACTION_PER_BATCH: Scenario = {
+  id: 13,
+  task: 2,
+  title: "seven honest validators: only one transaction per batch + correct refusals",
+  checks: "double spending and over spending within block",
+  async run(ctx) {
+    const w = await ctx.world({
+      mode: "anchored",
+      variants: [...HONEST],
+      withProver: false,
+    });
+
+    // Deposit into ALICE
+    await w.fund(ALICE.address, TEN);
+
+    // Force Post to move to L2
+    await w.postAll();
+
+    // check if Deposit successfully credited on L2
+    eq(await w.balanceOf(ALICE.address), TEN, "Deposit of TEN was credited to ALICE");
+
+    // send FIVE to BOB
+    await w.send(await w.order(ALICE, 0n, BOB.address, FIVE));
+
+    // Double Spend FIVE (same seq Nr)
+    var r = await w.ask(w.nodes[0], await w.order(ALICE, 0n, CAROL.address, FIVE));
+    ok("reason" in r && r.reason === "CONFLICTING_PENDING", `the validator must refuse with INSUFFICIENT_BALANCE, and answered ${JSON.stringify(r)}`);
+
+    await w.postAll();
+
+    // Exeed Balance
+    r = await w.ask(w.nodes[0], await w.order(ALICE, 1n, CAROL.address, FIVE+TWO));
+    ok("reason" in r && r.reason === "INSUFFICIENT_BALANCE", `the validator must refuse with INSUFFICIENT_BALANCE, and answered ${JSON.stringify(r)}`);
+
+    await w.send(await w.order(ALICE, 1n, CAROL.address, TWO));
+
+    await w.postAll();
+
+    await agreeOn(w, ALICE.address, TEN-FIVE-TWO-(2n*FEE), 2n);
+    await agreeOn(w, BOB.address, FIVE, 0n);
+    await agreeOn(w, CAROL.address, TWO, 0n);
+  }
+};
+
+const NO_L2_TX_WITH_FOUR_HONEST: Scenario = {
+  id: 14,
+  task: 2,
+  title: "four honest validators: no order can pass",
+  checks: "no qorum with three silent, no transaction can go through on L2",
+  async run(ctx) {
+    const w = await ctx.world({
+      mode: "anchored",
+      variants: [...SILENT3],
+      withProver: false,
+    });
+
+    await w.fund(ALICE.address, TEN);
+    // Force Post to move to L2
+    await w.postAll();
+
+    const why = await rejects(async () => w.send(await w.order(ALICE, 0n, BOB.address, FIVE)), "the send must fail without a quorum");
+    ctx.note(why);
+    await agreeOn(w, ALICE.address, TEN, 0n);
+    await agreeOn(w, BOB.address, 0n, 0n);
+  }
+};
+
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -412,5 +483,7 @@ export const ALL_SCENARIOS: Scenario[] = [
   WITHDRAWAL,
   CLIENT_SURFACE,
   DEPOSIT_TRANSFER_WITHDRAW,
+  ONE_TRANSACTION_PER_BATCH,
+  NO_L2_TX_WITH_FOUR_HONEST,
 ];
 export type { Scenario, Ctx } from "./types.js";

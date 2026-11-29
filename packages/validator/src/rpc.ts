@@ -230,8 +230,12 @@ export function vapiHandler(state: ValidatorState, hooks: Hooks): Handler {
         return { epoch: state.epoch, finalizedRoot: state.finalizedRoot, lastL1Sync: state.lastL1Sync };
 
       case "vapi_postNow":
-        if (state.mode === "anchored") return await hooks.postNow();
-        return { posted: false, batchId: null, certificates: 0 };
+        try {
+          if (state.mode === "anchored") return await hooks.postNow();
+          return { posted: false, batchId: null, certificates: 0 };
+        } catch(e) {
+          throw new RpcFault(-32000, `reverted for special reasion: ${(e as Error).message}`);
+        }
 
       default:
         throw new RpcFault(-32601, `method not found: ${method}`);

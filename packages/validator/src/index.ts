@@ -182,6 +182,8 @@ export function createValidator(opts: ValidatorOptions): Validator {
     return serialised("post", doPost);
   }
 
+  let retried = false;
+
   async function doPost(): Promise<PostOutcome> {
     // Post the pooled certificates.
     //
@@ -197,7 +199,7 @@ export function createValidator(opts: ValidatorOptions): Validator {
     // counters and your working copy of the tree together, or a sync firing
     // on its own timer will tear the copy you are posting from.
     // TODO(task-2): postNow
-    
+
     await syncNow();
     if (state.stoppedAt !== null || !state.committee.includes(state.address.toLowerCase() as Address)) {
       return NOTHING_POSTED;
@@ -253,7 +255,14 @@ export function createValidator(opts: ValidatorOptions): Validator {
     } catch(e) {
       if (e instanceof Error) {
         log(e.message);
-        //throw new Error("test: " + e.message);
+        if ((e.message.includes("CertificateEpochMismatch") || e.message.includes("StaleBase")) && !retried) {
+          // try again once
+          retried = true;
+          await doPost();
+          retried = false;
+        } else {
+          throw e;
+        }
       }
       return NOTHING_POSTED;
     }

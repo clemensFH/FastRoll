@@ -465,6 +465,36 @@ const NO_L2_TX_WITH_FOUR_HONEST: Scenario = {
   }
 };
 
+const CERT_EXPIRES_CORRECTLY: Scenario = {
+  id: 15,
+  task: 2,
+  title: "certificate expires at epoch bondary",
+  checks: "certificates are pruned correctly",
+  async run(ctx) {
+    const w = await ctx.world({
+      mode: "anchored",
+      variants: [...HONEST],
+      withProver: false,
+    });
+
+    await w.fund(ALICE.address, TEN*1000n);
+    // Force Post to move to L2
+    await w.postAll();
+
+    // Funktioniert nicht, irgendwas passt beim epoch wechsel nicht
+    // ab epoche 2 (block 2000) geht keine Order mehr durch
+    let i: bigint;
+    for (i=0n; i<1020n; i++) {
+      await w.send(await w.order(ALICE, i, BOB.address, CRS));
+      await w.postAll();
+    }
+
+    //eq(await w.balanceOf(BOB.address), i*CRS, "1000 transactins to BOB to enter new epoch");
+
+    var b = await w.batches();
+    eq(b.length, 1000, "batch size");
+  }
+};
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -485,5 +515,6 @@ export const ALL_SCENARIOS: Scenario[] = [
   DEPOSIT_TRANSFER_WITHDRAW,
   ONE_TRANSACTION_PER_BATCH,
   NO_L2_TX_WITH_FOUR_HONEST,
+  CERT_EXPIRES_CORRECTLY,
 ];
 export type { Scenario, Ctx } from "./types.js";

@@ -130,7 +130,17 @@ export function createProver(opts: ProverOptions) {
     // votes on one order. fastpay_accountInfo is the second source: every
     // validator publishes its pending order with its own vote on it.
     // TODO(task-3): gather evidence from the committee
-    throw new Error("TODO(task-3): gather evidence from the committee");
+
+    const epoch = await l1.currentEpoch();
+    const committee = await l1.committeeOf(epoch);
+
+    if (committee === null || committee.length === 0) { return }
+
+    // TODO
+
+    for (var validator of peers) {
+      await rpcCall(validator, "fastpay_accountInfo", [])
+    }
   }
 
   /** Only a member's vote is evidence against it: anyone may vote. */
@@ -273,7 +283,57 @@ export function createProver(opts: ProverOptions) {
     // which matter because the grader parses them. prover_status is also
     // the readiness probe.
     // TODO(task-3): the prover_ surface
-    throw new Error("TODO(task-3): the prover_ surface");
+    switch (method) {
+      case "prover_status":
+      {
+        // TODO
+      }
+      case "prover_scanNow":
+      {
+        // TODO
+      }
+      case "prover_observeOrder":
+      {
+        const raw = params[1] as Hex;
+
+        try {
+          const order = await decodeOrder(raw, chainId);
+          orders.set(order.hash, order);
+
+          return { orderHash: order.hash, knownOrders: orders.size }
+        } catch(e) {
+          throw new RpcFault(-32000, `Error processing order`);
+        }
+      }
+      case "prover_observeVote":
+      {
+        const epoch = params[0] as bigint;
+        const raw = params[1] as Hex;
+        const sig = params[2] as Hex;
+
+        try {
+          const order = await decodeOrder(raw, chainId);
+
+          const validator = await recoverVoter(chainId, epoch, raw, sig);
+          const key = `${epoch}:${order.hash}`;
+
+          var recs = votes.get(validator);
+          if (recs === undefined) {
+            recs = new Map<string, Vote>();
+          }
+
+          recs.set(key, {epoch: epoch, order: raw, signature: sig, validator: validator});
+          votes.set(validator, recs);
+
+          return { validator: validator, knownVoters: votes.size }
+        } catch(e) {
+          throw new RpcFault(-32000, `Error processing vote`);
+        }
+      }
+
+      default:
+        throw new RpcFault(-32601, `method not found: ${method}`);
+    }
   };
 
   return { handler, scanNow, observeVote, detections: () => detections };

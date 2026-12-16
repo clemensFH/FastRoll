@@ -207,7 +207,7 @@ export async function drive(
     // Report every vote, valid for this order or not, to the prover (Task 3).
     // Fire and forget: a prover being down never stops a payment.
     if (proverUrl) {
-      void within(rpcCall(proverUrl, "prover_observeVote", [epoch, raw, sig]), pollMs, null).catch(() => {});
+      void rpcCall(proverUrl, "prover_observeVote", [epoch, raw, sig]);
     }
     let who: Address;
     try {
@@ -232,6 +232,10 @@ export async function drive(
   const certificate: Certificate = { epoch, order: raw, signatures: [...votes.values()].slice(0, COMMITTEE_SIZE) };
   const confirmed = await broadcast(peers, certificate, pollMs);
   if (confirmed <= MAX_FAULTY) throw new UnconfirmedError(order, confirmed, certificate);
+
+  if (proverUrl) {
+    void rpcCall(proverUrl, "prover_observeOrder", [raw]);
+  }
 
   return { order, certificate, votes: votes.size, refusals: [...refusals], confirmed };
 }

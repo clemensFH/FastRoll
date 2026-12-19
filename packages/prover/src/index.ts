@@ -70,6 +70,23 @@ interface Vote {
   validator: Address;
 }
 
+interface AccountInfo {
+  address: Hex,
+  balance: bigint,
+  nextSequence: bigint,
+  pending: {
+    raw: Hex,
+    hash: Hex,
+    sender: Address,
+    sequence: bigint,
+    amount: bigint,
+    kind: string,
+    recipient: Address,
+    epoch: bigint,
+    signature: Hex, // from validator
+  }
+}
+
 export interface ProverOptions {
   l1: L1;
   chainId: number;
@@ -101,8 +118,12 @@ export function createProver(opts: ProverOptions) {
   let lastRollbackEpoch: bigint | null = null;
   const peers = [...opts.peers];
 
+  // remember clients
+  const clients = new Set<Hex>();
+
   function remember(order: TransferOrder): void {
     orders.set(order.hash, order);
+    clients.add(order.sender);
   }
 
   /**
@@ -133,13 +154,20 @@ export function createProver(opts: ProverOptions) {
 
     const epoch = await l1.currentEpoch();
     const committee = await l1.committeeOf(epoch);
+    if (committee === null || committee.length !== 7) { return }
 
-    if (committee === null || committee.length === 0) { return }
-
-    // TODO
-
+    // optimize later (restfett)
+    
     for (var validator of peers) {
-      await rpcCall(validator, "fastpay_accountInfo", [])
+      for (var client of clients) {
+        var info = await rpcCall<AccountInfo>(validator, "fastpay_accountInfo", [client]);
+        var voter = await recoverVoter(chainId, epoch, info.pending.raw, info.pending.signature);
+        if (await isMember(epoch, voter)) {
+          await observeVote(epoch, info.pending.raw, info.pending.signature);
+        } else {
+          break;
+        }
+      }
     }
   }
 
@@ -286,7 +314,7 @@ export function createProver(opts: ProverOptions) {
     switch (method) {
       case "prover_status":
       {
-        // TODO
+        return { peers: peers, knownOrders: orders.size, knownVoters: votes.size, detections: detections };
       }
       case "prover_scanNow":
       {
@@ -298,8 +326,7 @@ export function createProver(opts: ProverOptions) {
 
         try {
           const order = await decodeOrder(raw, chainId);
-          orders.set(order.hash, order);
-
+          remember(order);
           return { orderHash: order.hash, knownOrders: orders.size }
         } catch(e) {
           throw new RpcFault(-32000, `Error processing order`);
@@ -312,19 +339,7 @@ export function createProver(opts: ProverOptions) {
         const sig = params[2] as Hex;
 
         try {
-          const order = await decodeOrder(raw, chainId);
-
-          const validator = await recoverVoter(chainId, epoch, raw, sig);
-          const key = `${epoch}:${order.hash}`;
-
-          var recs = votes.get(validator);
-          if (recs === undefined) {
-            recs = new Map<string, Vote>();
-          }
-
-          recs.set(key, {epoch: epoch, order: raw, signature: sig, validator: validator});
-          votes.set(validator, recs);
-
+          const validator = await observeVote(epoch, raw, sig);
           return { validator: validator, knownVoters: votes.size }
         } catch(e) {
           throw new RpcFault(-32000, `Error processing vote`);

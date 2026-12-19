@@ -204,11 +204,7 @@ export async function drive(
       refusals.push({ url: peer.url, reason: "answer carried no signature" });
       return;
     }
-    // Report every vote, valid for this order or not, to the prover (Task 3).
-    // Fire and forget: a prover being down never stops a payment.
-    if (proverUrl) {
-      void rpcCall(proverUrl, "prover_observeVote", [epoch, raw, sig]);
-    }
+
     let who: Address;
     try {
       who = await recoverVoter(chainId, epoch, raw, sig);
@@ -221,6 +217,12 @@ export async function drive(
       return;
     }
     if (!votes.has(who.toLowerCase())) votes.set(who.toLowerCase(), sig);
+
+    // Report every vote, valid for this order or not, to the prover (Task 3).
+    // Fire and forget: a prover being down never stops a payment.
+    if (proverUrl) {
+      void rpcCall(proverUrl, "prover_observeVote", [epoch, raw, sig]);
+    }
   };
 
   // Ask every peer at once and stop waiting as soon as a quorum of distinct
